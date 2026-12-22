@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>سباق الكراج</title>
+<meta name="claude:search" content="لعبة جماعية: صوّر سيارات حقيقية، يتعرف عليها الذكاء الاصطناعي ويقدّر سعر الوكالة باليورو ويحفظها بصورتها في كراجك. لوحة ترتيب مشتركة لكل اللاعبين.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:0 14px 40px;min-height:100vh;color:#fff;font-family:Cairo,system-ui,sans-serif;background:#12061f linear-gradient(180deg,#2a0a4a,#6d1b7b 25%,#12061f 60%)}
+h1{text-align:center;font-style:italic;color:#ffd24a;margin:0;padding-top:22px;font-size:40px}
+.s,.mu{color:#d9bde8;font-size:13px}.s{text-align:center}
+.c{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:14px;margin-bottom:12px}
+input{width:100%;padding:13px;border-radius:10px;border:1px solid #ffffff30;background:#0006;color:#fff;font:inherit;font-size:16px;margin-bottom:10px}
+button,label.b{display:block;width:100%;padding:13px;border:0;border-radius:10px;background:linear-gradient(90deg,#ff2e93,#ff9a3c);color:#fff;font:900 17px Cairo,system-ui,sans-serif;text-align:center;cursor:pointer}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{background:#0007;font-size:14px}.tabs button.on{background:linear-gradient(90deg,#ff2e93,#ff9a3c)}
+.row{display:flex;align-items:center;gap:10px}.sp{flex:1;min-width:0}
+.big{font-size:26px;font-weight:900;color:#7ee081}.pr{color:#7ee081;font-weight:900}
+.car{padding:10px 0;border-bottom:1px solid #ffffff22}.car img{width:80px;height:60px;border-radius:8px;object-fit:cover}
+.me{border-color:#ff9a3c}.pre{width:100%;max-height:240px;object-fit:cover;border-radius:10px;margin-top:10px}
+video{width:100%;border-radius:10px;background:#000;margin-bottom:10px}
+.err{color:#ff8fa8;font-weight:900;margin-top:8px}.ok{color:#7ee081;font-weight:900;margin-top:8px}
+.hid{display:none!important}
+</style>
+</head>
+<body>
+<h1>سباق الكراج</h1>
+<p class="s">صوّر سيارات حقيقية · الأعلى ثروة يفوز</p>
+<div id="join" class="c">
+  <input id="nm" placeholder="اسمك" maxlength="20">
+  <button id="go" disabled>جاري التحميل…</button>
+  <div id="jerr" class="err"></div>
+</div>
+<div id="game" class="hid">
+  <div class="c row"><div class="sp"><div class="mu" id="who"></div><div class="big" id="tv">0 €</div></div><div class="mu">🚘 <span class="big" id="tc">0</span></div></div>
+  <div class="tabs"><button data-t="cap" class="on">📸 صوّر</button><button data-t="gar">🏠 كراجي</button><button data-t="lb">🏆 الترتيب</button></div>
+  <div id="t-cap" class="c">
+    <button id="scan">🔍 امسح سيارة</button>
+    <div id="cam" class="hid"><video id="vid" autoplay playsinline muted></video><button id="snap">🎯 التقط</button></div>
+    <label id="fb" class="b hid" for="file">📷 كاميرا الجوال</label>
+    <input id="file" type="file" accept="image/*" capture="environment" class="hid">
+    <img id="pre" class="pre hid" alt="">
+    <div id="res"></div>
+    <p class="mu">الأسعار تقديرية: سعر الوكالة لسيارة جديدة باليورو.</p>
+  </div>
+  <div id="t-gar" class="c hid"></div>
+  <div id="t-lb" class="hid"><div id="lbl"></div><div class="mu" id="room"></div></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>Math.round(n).toLocaleString("en-US")+" €";
+const local={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let me={uid:"",name:""},garage=[],players=[],seen=[],db=null,sample=null,stream=null,busy=false;
+
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function say(text,cls){const r=$("res");r.textContent="";r.appendChild(el("div",cls||"mu",text))}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+  ["cap","gar","lb"].forEach(k=>$("t-"+k).classList.toggle("hid",k!==b.dataset.t));
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+});
+const total=()=>garage.reduce((a,c)=>a+(+c.price||0),0);
+
+function render(){
+  $("tv").textContent=fmt(total());$("tc").textContent=garage.length;$("who").textContent="👤 "+me.name;
+  const g=$("t-gar");g.textContent="";
+  if(!garage.length)g.appendChild(el("div","mu","كراجك فاضي. صوّر أول سيارة!"));
+  garage.slice().sort((a,b)=>b.ts-a.ts).forEach(c=>{
+    const d=el("div","row car"),i=el("img"),t=el("div","sp");
+    if(String(c.th).startsWith("data:image/"))i.src=c.th;
+    t.append(el("b","",c.make+" "+c.model),el("div","mu",c.year));
+    d.append(i,t,el("div","pr",fmt(c.price)));g.appendChild(d);
+  });
+  const l=$("lbl");l.textContent="";
+  players.slice().sort((a,b)=>b.total-a.total||b.count-a.count).forEach((p,n)=>{
+    const d=el("div","c row"+(p.uid===me.uid?" me":"")),t=el("div","sp");
+    t.append(el("b","",p.name),el("div","mu",p.count+" سيارة"));
+    d.append(el("b","",n?n+1:"👑"),t,el("div","pr",fmt(p.total)));l.appendChild(d);
+  });
+}
+
+async function savePlayer(){
+  const mine={uid:me.uid,name:me.name,count:garage.length,total:total(),ts:Date.now()};
+  const i=players.findIndex(p=>p.uid===me.uid);if(i<0)players.push(mine);else players[i]=mine;
+  render();
+  if(db)await db.doc("rooms/world/players/"+me.uid).set(mine);
+}
+async function saveCar(car){
+  if(db)await db.doc("data/users/"+me.uid+"/"+car.id).set(car);
+  else local.set("garage",garage.concat(car));
+}
+
+const ready=(async()=>{
+  let user=null;
+  try{
+    if(window.claude){
+      sample=await claude.use("sample");db=await claude.use("db");user=await claude.use("user");
+    }
+    if(user)me.uid=String(await user.id()||"");
+  }catch(e){}
+  if(!me.uid){db=null;me.uid=local.get("uid")||"p"+Math.random().toString(36).slice(2,10);local.set("uid",me.uid)}
+  me.name=local.get("name")||"";
+  if(db){
+    const p=await db.doc("rooms/world/players/"+me.uid).get();
+    if(p.exists)me.name=p.data().name;
+    const s=await db.collection("data/users/"+me.uid).get();
+    garage=s.docs.map(x=>({...x.data()}));
+  }else garage=local.get("garage")||[];
+})();
+
+async function enter(){
+  $("join").classList.add("hid");$("game").classList.remove("hid");
+  $("room").textContent=db?"🌍 سيرفر واحد لكل اللاعبين":"⚠️ بدون اتصال بالسيرفر: الحفظ في هذا الجهاز فقط";
+  if(db){
+    db.collection("rooms/world/players").onSnapshot(s=>{players=s.docs.map(x=>x.data());render()});
+    db.collection("rooms/world/hashes").onSnapshot(s=>{seen=s.docs.map(x=>x.data().h)});
+  }
+  local.set("name",me.name);
+  try{await savePlayer()}catch(e){say("تعذر الحفظ في السيرفر. تأكد أن صاحب اللعبة سمح لك بالمشاركة.","err")}
+}
+ready.then(()=>{
+  if(me.name)return enter();
+  $("go").disabled=false;$("go").textContent="ادخل اللعبة";
+}).catch(()=>{$("go").textContent="تعذر التحميل";$("jerr").textContent="تعذر قراءة بياناتك. أعد فتح اللعبة."});
+$("go").onclick=()=>{
+  me.name=$("nm").value.trim();
+  if(!me.name){$("jerr").textContent="اكتب اسمك.";return}
+  enter();
+};
+
+function closeCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$("cam").classList.add("hid");$("scan").classList.remove("hid")}
+$("scan").onclick=async()=>{
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}}});
+    $("vid").srcObject=stream;$("cam").classList.remove("hid");$("scan").classList.add("hid");
+  }catch(e){$("fb").classList.remove("hid");say("الكاميرا المباشرة غير متاحة، استخدم كاميرا الجوال.")}
+};
+$("snap").onclick=()=>{
+  const v=$("vid");if(!v.videoWidth)return;
+  const c=el("canvas");c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);
+  c.toBlob(b=>{closeCam();scanImage(b)},"image/jpeg",.9);
+};
+$("file").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)scanImage(f)};
+
+function canvas(src,w,h){
+  const c=el("canvas");c.width=w;c.height=h;
+  const s=Math.max(w/src.width,h/src.height);
+  c.getContext("2d").drawImage(src,(w-src.width*s)/2,(h-src.height*s)/2,src.width*s,src.height*s);
+  return c;
+}
+function hash(src){
+  const d=canvas(src,8,8).getContext("2d").getImageData(0,0,8,8).data;
+  const g=[];for(let i=0;i<64;i++)g.push(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11);
+  const m=g.reduce((a,b)=>a+b)/64;
+  return g.map(v=>v>m?"1":"0").join("");
+}
+const near=(a,b)=>String(b).length===64&&[...a].filter((x,i)=>x!==b[i]).length<=6;
+
+const PROMPT='انظر إلى الصورة. إن كان فيها سيارة حقيقية، حدد الشركة والموديل والسنة التقريبية، وقدّر سعر الوكالة الرسمي لها وهي جديدة باليورو (سعر الوكالة في أوروبا، وليس سعر المستعمل). كن حكماً صارماً ضد الغش: real=false إن كانت الصورة لشاشة، أو من إعلان أو موقع، أو رندر أو لعبة أو رسم أو مجسم، أو صورة مطبوعة، أو عليها علامة مائية. is_car=false إن لم توجد سيارة. أجب بـ JSON فقط: {"is_car":true,"real":true,"confidence":90,"cheat_reason":"","make":"Renault","model":"Clio","year":"2022","price_eur":20000}';
+
+async function scanImage(file){
+  if(busy)return;busy=true;
+  try{
+    const bmp=await createImageBitmap(file),k=Math.min(1,800/Math.max(bmp.width,bmp.height));
+    const c=canvas(bmp,Math.round(bmp.width*k),Math.round(bmp.height*k)),h=hash(c);
+    const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.8));
+    $("pre").src=c.toDataURL("image/jpeg",.7);$("pre").classList.remove("hid");
+    if(seen.some(x=>near(h,x)))return say("🚨 مرفوضة: هذه الصورة استُخدمت من قبل.","err");
+    say("🔍 جاري التعرف على السيارة…");
+    const base64Data = await new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(",")[1]);
+  reader.onerror = reject;
+  reader.readAsDataURL(blob);
+});
+const resp = await fetch("/.netlify/functions/scan-car", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ imageBase64: base64Data, mimeType: "image/jpeg" })
+});
+if (!resp.ok) throw new Error("Scan failed");
+const r = await resp.json();
+    if(r&&r.is_car&&(r.real===false||+r.confidence<60))return say("🚨 مرفوضة: "+(r.cheat_reason||"ليست لقطة مباشرة"),"err");
+    if(!r||!r.is_car||!(+r.price_eur>0))return say("ما قدرت أتعرف على سيارة. جرب زاوية أوضح.","err");
+    const car={id:Date.now().toString(36),ts:Date.now(),make:String(r.make||"").slice(0,30),model:String(r.model||"").slice(0,40),year:String(r.year||"").slice(0,10),price:Math.round(+r.price_eur),th:canvas(c,160,120).toDataURL("image/jpeg",.6)};
+    await saveCar(car);
+    garage.push(car);seen.push(h);
+    await savePlayer();
+    if(db)await db.doc("rooms/world/hashes/h"+car.id+me.uid.slice(-6)).set({h});
+    say("✅ "+car.make+" "+car.model+" +"+fmt(car.price),"ok");
+  }catch(e){
+    say(e&&e.code==="not_granted"?"لازم توافق على استخدام الذكاء الاصطناعي.":"صار خطأ ("+((e&&e.code)||"unknown")+")، حاول مرة ثانية.","err");
+  }finally{busy=false}
+}
+</script>
+</body>
+</html>
